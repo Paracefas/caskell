@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include <optional>
 
 namespace caskell {
     template<typename Tag, typename... Args>
@@ -63,10 +64,51 @@ namespace caskell {
         }
         return result;
     }
+
+    struct functor_t {
+        template<typename Fn, typename F>
+        constexpr auto operator() (Fn&& fn, F&& fa) const {
+            return tag_invoke(*this, std::forward<Fn>(fn), std::forward<F>(fa));
+        }
+    };
+
+    inline constexpr functor_t fmap{};
+
+    template<typename Fn, typename F>
+    concept Functor = requires(Fn&& fn, F a) {
+        { caskell::fmap(std::forward<Fn>(fn), a) } -> std::same_as<F>;
+    };
+
+    template<typename Fn, typename T>
+    auto tag_invoke(functor_t, Fn&& fn, std::optional<T> fa) -> std::optional<std::invoke_result_t<Fn, T>> {
+        if(fa) return { std::invoke(std::forward<Fn>(fn), *fa) };
+        return std::nullopt;
+    }
+
+    template<typename Fn, typename T>
+    auto tag_invoke(functor_t, Fn&& fn, std::vector<T> fa) -> std::vector<std::invoke_result_t<Fn, T>> {
+        for(auto& x : fa) x = std::invoke(std::forward<Fn>(fn), x);
+        return fa;
+    }
 } // namespace caskell
+
+template<class T, class CharT>
+struct std::formatter<std::optional<T>, CharT> {
+    std::formatter<T, CharT> inner; // reuse T’s formatter
+
+    constexpr auto parse(std::basic_format_parse_context<CharT>& ctx) {
+        // forward any format spec to the inner formatter
+        return inner.parse(ctx);
+    }
+
+    template<class FormatContext>
+    auto format(const std::optional<T>& opt, FormatContext& fc) const {
+        if (opt) return inner.format(*opt, fc);
+        return std::format_to(fc.out(), "std::nullopt");
+    }
+};
 
 int main (int argc, char const** argv) {
     using namespace std::string_literals;
-    std::println("Semigroup: {}", caskell::mconcat(std::vector{ "Hello "s, "World!"s }));
-    std::println("Semigroup: {}", caskell::mappend("Hello "s, "World!"s));
+    std::println("Functor: {}", caskell::fmap([](int x) { return x*x; }, std::vector({1,2,3})));
 }
