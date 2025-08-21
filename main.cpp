@@ -90,6 +90,62 @@ namespace caskell {
         for(auto& x : fa) x = std::invoke(std::forward<Fn>(fn), x);
         return fa;
     }
+
+    /*
+        Applicative
+
+        class Functor f => Applicative (f :: * -> *) where
+            pure :: a -> f a
+            (<*>) :: f (a -> b) -> f a -> f b
+            GHC.Base.liftA2 :: (a -> b -> c) -> f a -> f b -> f c
+            (*>) :: f a -> f b -> f b
+            (<*) :: f a -> f b -> f a
+    */
+
+    struct pure_t {
+        template<typename F, typename... Args>
+        constexpr auto operator() (F&& f, Args&&... a) const {
+            return tag_invoke(*this, std::forward<F>(f), std::forward<Args>(a)...);
+        }
+    };
+    inline constexpr pure_t pure{};
+    
+    template<typename Container, typename... Args>
+    inline auto tag_invoke(pure_t, const Container&, Args&&... as) {
+        return Container{ std::forward<Args>(as)...};
+    }
+
+    template<typename T>
+    inline auto tag_invoke(pure_t, const std::optional<T>&) -> std::optional<T> { return std::nullopt; }
+
+    template<typename T>
+    inline auto tag_invoke(pure_t, const std::optional<T>&, T&& x) { return std::forward<T>(x); }
+
+    struct applicative_t /* (<*>) */ {
+        template<typename FFn, typename Fa>
+        constexpr auto operator() (FFn&& ffn, Fa&& fa) const {
+            return tag_invoke(*this, std::forward<FFn>(ffn), std::forward<Fa>(fa));
+        }
+    };
+
+    // (<*>)
+    inline constexpr applicative_t apply{};
+
+    template<typename FFn, typename A>
+    inline auto tag_invoke(applicative_t, std::optional<FFn>&& ffn, std::optional<A> fa) -> std::optional<std::invoke_result_t<FFn, A>> {
+        if (ffn && fa) return { std::invoke(*ffn, *fa) };
+        return std::nullopt;
+    }
+
+    template<typename FFn, typename A> // A = std::optional int // FFn = B(A)
+    auto tag_invoke(applicative_t, std::vector<FFn>&& ffn, std::vector<A> fa) -> std::vector<std::invoke_result_t<FFn, A>> {
+        std::vector<std::invoke_result_t<FFn, A>> result;
+        result.reserve(ffn.size()*fa.size());
+        for(auto const& f : ffn)
+            for(auto const& x : fa)
+                result.push_back(std::invoke(f, x));
+        return result;
+    }
 } // namespace caskell
 
 template<class T, class CharT>
@@ -110,5 +166,10 @@ struct std::formatter<std::optional<T>, CharT> {
 
 int main (int argc, char const** argv) {
     using namespace std::string_literals;
-    std::println("Functor: {}", caskell::fmap([](int x) { return x*x; }, std::vector({1,2,3})));
+    // [\x->(Just 3)] <*> [Just 10, Just 20]
+    std::println("Applicative: {}", caskell::pure(std::vector<int>{}));
+    std::println("Applicative: {}", caskell::pure(std::vector<int>{}, 1, 2, 3));
+    std::println("Applicative: {}", caskell::pure(std::optional<int>{}));
+    std::println("Applicative: {}", caskell::pure(std::optional<int>{}, 4));
+    std::println("Applicative: {}", caskell::pure(std::optional<std::string>{}, "Hello"));
 }
